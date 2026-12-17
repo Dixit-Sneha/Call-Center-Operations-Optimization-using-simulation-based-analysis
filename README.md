@@ -1,61 +1,81 @@
-# Call Centre Operations Optimization & Discrete Event Simulation
+# Call Center Operations Optimization & Discrete-Event Simulation
 
-A Python-based operations research project focused on analyzing and improving call center performance through discrete event simulation and queuing theory. The project models customer arrivals, service capacity, agent availability, waiting times, customer abandonment, and operational costs to evaluate different staffing configurations.
+A Python operations research and queueing analytics project modeling call center arrival bottlenecks, caller abandonment behavior, time-varying peak shifts, and SLA-aware staffing cost optimization using discrete-event `M/M/s` simulation.
 
-## Project Overview
+![Staffing SLA & Abandonment](visuals/staffing_sla_abandonment.png)
 
-Efficient call center management involves finding the right balance between staffing expenses and customer service quality. This project develops a simulation framework to study queue behavior under different operating conditions. Metrics such as traffic intensity, customer waiting times, abandonment rates, and total operating costs are analyzed to identify suitable staffing levels and improve capacity planning.
+## Business Problem & Scope
 
-### Key Features
+Call center staffing balances labor payroll against service delays and lost callers. When incoming traffic approaches or exceeds agent capacity (`traffic intensity rho >= 1`), analytical steady-state equations break down and queues grow unboundedly unless callers abandon.
 
-* **Queue Simulation:** Uses discrete-event random sampling to represent customer arrival patterns and agent service times.
-* **Traffic Intensity Analysis:** Evaluates the workload coefficient ($\rho$) to identify overloaded system conditions where $\rho \geq 1$ and standard steady-state queueing formulas become unsuitable.
-* **SLA Monitoring:** Measures the 95th percentile of customer waiting times to evaluate service quality beyond simple average wait-time measurements.
-* **Time-Dependent Staffing Analysis:** Models multiple-hour shifts with changing call volumes, including periods of increased demand, to evaluate staffing requirements.
-* **Customer Abandonment Modeling:** Introduces customer patience limits, including a 5-minute timeout period, to study how waiting conditions influence call abandonment.
-* **Cost Optimization:** Compares staffing costs with customer waiting-time costs to determine an effective balance between workforce size and service performance.
-* **30-Day Performance Simulation:** Runs repeated daily simulations to observe fluctuations in waiting times and identify the effect of random variations on operational performance.
+This project builds a reproducible simulation toolkit (`src/call_center_sim.py` + `src/cli.py`) alongside the exploratory notebook ([Sneha_Dixit_Call_Centre.ipynb](Sneha_Dixit_Call_Centre.ipynb)) to measure:
+- **Queue Instability (`rho >= 1`)**: Contrast overloaded configurations (`1 - 4` agents) against stable staffing (`5 - 7` agents).
+- **Caller Abandonment (`5-minute patience`)**: Measure abandonment rates and true SLA compliance across *all* arriving callers rather than only served callers.
+- **Cost Optimization Fix**: Correct a common simulation artifact where zero-penalty abandonment makes severely understaffed shifts appear cheapest (`1` agent under unpenalized wait cost), introducing explicit abandonment penalties (`$15/abandoned call`) alongside `$20/hr` agent wages and `$0.50/min` wait costs.
+- **Peak Surge & Break Sensitivity**: Evaluate time-varying hourly arrivals (`30 -> 20 -> 40` calls/hr) and staggered 15-minute breaks.
+- **30-Day Monte Carlo Variability**: Quantify daily SLA volatility under optimal staffing.
 
----
-
-## Technical Stack & Library Selection
-
-* **`NumPy`**: Generates random distributions for customer arrivals and service durations while maintaining reproducible simulations through controlled random seeds.
-* **`Pandas`**: Organizes simulation results, transactional records, cumulative waiting data, and multi-day performance information.
-* **`Matplotlib`**: Creates visualizations for arrival patterns, queue behavior, waiting-time distributions, and other simulation results.
+### Analytical Scope & Limitations
+Because this study simulates synthetic exponential arrivals and handling times (`lambda = 20` calls/hr, `mu = 5` calls/agent/hr, `shift = 8` hours, `seed = 42`) rather than ingesting an empirical call-log dataset:
+- **Supported Metrics**: Wait-time distributions, P95 wait times, traffic intensity, queue size, abandonment rate, SLA compliance, shift surge pressure, and staffing cost tradeoffs.
+- **Unavailable Metrics**: First Call Resolution (FCR), Customer Satisfaction (CSAT), and individual per-agent AHT variance require historical agent-level call records and are outside the simulation schema.
 
 ---
 
-## Quantitative Analysis & Core Findings
+## Verified Simulation Findings (`seed = 42`, `8h` shift)
 
-### 1. Single-Agent Bottleneck
+| Agents | `rho` | Mean Wait (No Abandon) | P95 Wait (No Abandon) | Abandon Rate (`5m` Patience) | Effective SLA (`<= 5m`) | Naive Cost | Adjusted Cost (`$15/Abandon`) |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| **1** | `4.000` | `747.45 min` | `1328.78 min` | `78.57%` | `21.43%` | `$205.05` *(trap)* | `$2,185.05` |
+| **2** | `2.000` | `261.21 min` | `441.79 min` | `57.14%` | `42.86%` | `$408.83` | `$1,848.83` |
+| **3** | `1.333` | `102.01 min` | `158.11 min` | `30.36%` | `69.64%` | `$570.59` | `$1,335.59` |
+| **4** | `1.000` | `25.76 min` | `49.15 min` | `17.86%` | `82.14%` | `$716.68` | `$1,166.68` |
+| **5** | `0.800` | `4.50 min` | `13.48 min` | `9.52%` | `90.48%` | `$856.44` | `$1,096.44` |
+| **6** | `0.667` | `0.75 min` | `5.81 min` | `2.98%` | **`97.02%`** | `$978.70` | **`$1,053.70` (Optimal)** |
+| **7** | `0.571` | `0.11 min` | `0.52 min` | `0.60%` | `99.40%` | `$1,126.22` | `$1,141.22` |
 
-* **Initial Configuration:** Arrival rate (λ) = 20 calls/hour and service rate (μ per agent) = 5 calls/hour.
-* **Traffic Intensity:** With one agent handling 5 calls per hour against an arrival rate of 20 calls per hour, the workload coefficient reaches $\rho = 4.0$.
-* **System Behavior:** Since $\rho \geq 1$, the incoming workload exceeds the available service capacity and the queue continues to grow. Standard steady-state queueing equations therefore produce physically invalid results in this situation. Simulations also showed waiting times exceeding 50 minutes, confirming that one agent cannot support the given demand.
+### Key Operational Insights
+1. **Optimal Baseline Staffing (`6` Agents)**: Once caller abandonment penalties are priced into operational cost, **6 agents** minimizes total daily cost (`$1,053.70`) and exceeds the **95% SLA target** (`97.02%` effective SLA, `2.98%` abandonment).
+2. **30-Day Stochastic Variability (`6` Agents)**: Across 30 simulated days, average effective SLA measured **`94.48%`**, dropping to **`87.21%`** on high-variance arrival days (`mean abandonment: 5.52%`), showing why staffing strictly at theoretical thresholds leaves shifts exposed without flexible overflow capacity.
+3. **Surge Intervals Require Dynamic Scheduling**: During non-stationary surges reaching `40 calls/hr` (`hours 6-8`), static `5-6` agent schedules suffer `55-97 min` P95 wait times without dedicated peak-window reinforcement.
 
-### 2. Multi-Agent Capacity & SLA Evaluation
-
-The simulation tested staffing levels from 1 to 5 agents against the requirement that **95% of customer waiting times remain below 5 minutes**.
-
-| Agent Count  | SLA Status | Operational Findings                                                                                                                      |
-| ------------ | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| **1 Agent**  | ❌ Failed   | Severe overload with continuous queue growth.                                                                                             |
-| **2 Agents** | ❌ Failed   | Performance improves compared with one agent but remains insufficient.                                                                    |
-| **3 Agents** | ❌ Failed   | Produces the lowest overall cost when salary and waiting-time costs are combined, but peak-period waiting times remain around 52 minutes. |
-| **4 Agents** | ✅ Passed   | **Optimal configuration** and the smallest workforce that meets the 5-minute SLA requirement.                                             |
-| **5 Agents** | ✅ Passed   | Meets the SLA but creates additional cost through excess available capacity.                                                              |
-
-### 3. Shift-Based Demand & Performance Variation
-
-* **Changing Demand:** The largest traffic increase occurs during the 6–8 hour period, when call volume reaches approximately 40 calls/hour. A fixed three-agent schedule is unable to handle this surge effectively.
-* **Effect of Breaks:** A 15-minute break taken by one agent, such as during the third hour of a shift, can immediately increase the queue and create additional waiting-time pressure.
-* **Daily Variability:** Repeated simulations over 30 days produced noticeable differences in performance despite using the same general configuration. Random fluctuations in customer arrivals can therefore create unexpected spikes in waiting times when staffing is kept close to the minimum requirement.
+![Cost Tradeoff and Shift Surge](visuals/shift_surge_and_cost.png)
+![30-Day SLA Variability](visuals/variability_30day.png)
 
 ---
 
-## Strategic Staffing & Optimization Rules
+## Repository Structure
 
-1. **Use Demand-Based Staffing:** Instead of maintaining the same number of agents throughout the entire shift, adjust staffing according to expected call volume. For example, three agents can handle baseline periods while increasing capacity to four or five agents during peak intervals such as the 6–8 hour window.
-2. **Schedule Breaks Strategically:** Agent breaks should be staggered rather than overlapping so that sufficient service capacity remains available throughout the shift.
-3. **Maintain a Capacity Buffer:** Staffing should not be planned solely around the theoretical minimum. Additional capacity, such as on-call part-time staff or IVR-based call deflection, can help absorb unexpected demand fluctuations and reduce the impact of sudden traffic spikes.
+```text
+Call-Center-Operations-Optimization-using-simulation-based-analysis/
+├── .github/workflows/ci.yml
+├── src/
+│   ├── __init__.py
+│   ├── call_center_sim.py
+│   └── cli.py
+├── tests/
+│   └── test_call_center.py
+├── visuals/
+│   ├── staffing_sla_abandonment.png
+│   ├── shift_surge_and_cost.png
+│   └── variability_30day.png
+├── Sneha_Dixit_Call_Centre.ipynb
+├── pyproject.toml
+├── requirements.txt
+└── README.md
+```
+
+## Setup & Execution
+
+```bash
+python -m venv .venv
+source .venv/bin/activate  # Windows: .venv\Scripts\activate
+pip install -r requirements.txt pytest ruff
+
+# Run lint & tests
+ruff check src/ tests/
+pytest tests/ -v
+
+# Regenerate simulation_summary.json & visuals/ PNGs
+python -m src.cli
+```
